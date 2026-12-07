@@ -279,42 +279,48 @@ var AI_CRAWLERS = [
     operator: "OpenAI",
     purpose: "training",
     surface: "OpenAI model training",
-    docsUrl: "https://platform.openai.com/docs/bots"
+    docsUrl: "https://platform.openai.com/docs/bots",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.4; +https://openai.com/gptbot"
   },
   {
     token: "OAI-SearchBot",
     operator: "OpenAI",
     purpose: "search",
     surface: "ChatGPT Search",
-    docsUrl: "https://platform.openai.com/docs/bots"
+    docsUrl: "https://platform.openai.com/docs/bots",
+    probeUserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36; compatible; OAI-SearchBot/1.4; +https://openai.com/searchbot"
   },
   {
     token: "ChatGPT-User",
     operator: "OpenAI",
     purpose: "user",
     surface: "ChatGPT live browsing",
-    docsUrl: "https://platform.openai.com/docs/bots"
+    docsUrl: "https://platform.openai.com/docs/bots",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
   },
   {
     token: "ClaudeBot",
     operator: "Anthropic",
     purpose: "training",
     surface: "Claude model training",
-    docsUrl: "https://support.anthropic.com/en/articles/8896518"
+    docsUrl: "https://support.anthropic.com/en/articles/8896518",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +https://support.claude.com/en/articles/8896518)"
   },
   {
     token: "Claude-SearchBot",
     operator: "Anthropic",
     purpose: "search",
     surface: "Claude search",
-    docsUrl: "https://support.anthropic.com/en/articles/8896518"
+    docsUrl: "https://support.anthropic.com/en/articles/8896518",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +https://support.claude.com/en/articles/8896518)"
   },
   {
     token: "Claude-User",
     operator: "Anthropic",
     purpose: "user",
     surface: "Claude live fetch",
-    docsUrl: "https://support.anthropic.com/en/articles/8896518"
+    docsUrl: "https://support.anthropic.com/en/articles/8896518",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +https://support.claude.com/en/articles/8896518)"
   },
   {
     token: "Google-Extended",
@@ -335,14 +341,16 @@ var AI_CRAWLERS = [
     operator: "Perplexity",
     purpose: "search",
     surface: "Perplexity answers",
-    docsUrl: "https://docs.perplexity.ai/guides/bots"
+    docsUrl: "https://docs.perplexity.ai/guides/bots",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)"
   },
   {
     token: "Perplexity-User",
     operator: "Perplexity",
     purpose: "user",
     surface: "Perplexity live fetch",
-    docsUrl: "https://docs.perplexity.ai/guides/bots"
+    docsUrl: "https://docs.perplexity.ai/guides/bots",
+    probeUserAgent: "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)"
   },
   {
     token: "Applebot",
@@ -422,6 +430,7 @@ var AI_CRAWLERS = [
     docsUrl: "https://github.com/ai-robots-txt/ai.robots.txt"
   }
 ];
+var PROBED_CRAWLERS = AI_CRAWLERS.filter((crawler) => crawler.probeUserAgent !== undefined);
 var PRIORITY_TOKENS = [
   "GPTBot",
   "OAI-SearchBot",
@@ -500,6 +509,19 @@ var robotsAiBotsCheck = defineCheck(def2, async (ctx) => {
   });
 });
 
+// packages/scanner/src/util/challenge.ts
+var CF_CHALLENGE_MARKERS = ["_cf_chl_opt", "cf-browser-verification"];
+var CF_CHALLENGE_TITLES = ["just a moment", "attention required! | cloudflare"];
+function challengeSignal(html) {
+  const body = html.toLowerCase();
+  const title = /<title[^>]*>([^<]*)<\/title>/.exec(body)?.[1]?.trim() ?? "";
+  const marker = CF_CHALLENGE_MARKERS.find((sig) => body.includes(sig));
+  if (marker !== undefined)
+    return marker;
+  const titleHit = CF_CHALLENGE_TITLES.find((sig) => title.includes(sig));
+  return titleHit !== undefined ? `title: ${titleHit}` : null;
+}
+
 // packages/scanner/src/checks/crawler/anti-bot.ts
 var def3 = {
   id: "crawler.anti-bot",
@@ -509,8 +531,6 @@ var def3 = {
   scope: ECheckScope.SITE
 };
 var DOCS3 = "https://developers.cloudflare.com/bots/concepts/ai-crawl-control/";
-var CF_CHALLENGE_MARKERS = ["_cf_chl_opt", "cf-browser-verification"];
-var CF_CHALLENGE_TITLES = ["just a moment", "attention required! | cloudflare"];
 var CF_FIX = "Allowlist verified AI crawlers via Cloudflare AI Crawl Control (or your WAF) so GPTBot, ClaudeBot, PerplexityBot et al. are not served a JS challenge.";
 var antiBotCheck = defineCheck(def3, (ctx) => {
   const { raw } = ctx;
@@ -533,13 +553,11 @@ var antiBotCheck = defineCheck(def3, (ctx) => {
       status
     });
   }
-  const title = /<title[^>]*>([^<]*)<\/title>/.exec(body)?.[1]?.trim() ?? "";
-  const cfMarker = CF_CHALLENGE_MARKERS.find((sig) => body.includes(sig));
-  const cfTitle = CF_CHALLENGE_TITLES.find((sig) => title.includes(sig));
-  if (cfMarker !== undefined || cfTitle !== undefined) {
+  const cfSignal = challengeSignal(raw.body);
+  if (cfSignal !== null) {
     return fail(`A Cloudflare anti-bot interstitial was detected in the response. ${blockedNote}`, {
       vendor: "Cloudflare",
-      signal: cfMarker ?? `title: ${cfTitle}`,
+      signal: cfSignal,
       status
     });
   }
@@ -719,8 +737,17 @@ var ttfbCheck = defineCheck(def6, (ctx) => {
 
 // packages/scanner/src/util/html.ts
 var TAG_RE = (tag) => new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, "gi");
+function stripNonContent(html, replacement) {
+  let current = html;
+  let next = html;
+  do {
+    current = next;
+    next = current.replace(SCRIPT_BLOCK_RE, replacement).replace(STYLE_BLOCK_RE, replacement).replace(COMMENT_BLOCK_RE, replacement);
+  } while (next !== current);
+  return current;
+}
 function htmlToText(html) {
-  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+  return stripNonContent(html, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
 }
 function wordCount(text) {
   if (text.length === 0) {
@@ -816,6 +843,45 @@ function extractCanonical(html) {
 }
 function hasHreflang(html) {
   return /<link\b[^>]*\bhreflang=["'][^"']+["'][^>]*>/i.test(html);
+}
+function extractAnchors(html) {
+  const out = [];
+  const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const attrs = m[1] ?? "";
+    const inner = m[2] ?? "";
+    const href = attrValue(attrs, "href");
+    if (href === undefined) {
+      continue;
+    }
+    const imgAttrs = /<img\b([^>]*)>/i.exec(inner)?.[1] ?? "";
+    const label = (attrValue(attrs, "aria-label") || attrValue(attrs, "title") || attrValue(imgAttrs, "alt") || "").replace(/\s+/g, " ").trim();
+    out.push({ href: href.trim(), text: htmlToText(inner), label });
+  }
+  return out;
+}
+function extractLinkTags(html) {
+  const out = [];
+  const re = /<link\b([^>]*)>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const attrs = m[1] ?? "";
+    out.push({
+      rel: attrValue(attrs, "rel") ?? "",
+      type: attrValue(attrs, "type") ?? "",
+      href: attrValue(attrs, "href") ?? ""
+    });
+  }
+  return out;
+}
+var SCRIPT_BLOCK_RE = /<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi;
+var STYLE_BLOCK_RE = /<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi;
+var COMMENT_BLOCK_RE = /<!--[\s\S]*?--!?>/g;
+function attrValue(attrs, name) {
+  const re = new RegExp(`(?:^|[\\s"'])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i");
+  const m = re.exec(attrs);
+  return m?.[1] ?? m?.[2] ?? m?.[3];
 }
 function attr(attrs, name) {
   const re = new RegExp(`\\b${name}=["']([^"']*)["']`, "i");
@@ -940,6 +1006,9 @@ function counterpartHost(host) {
   }
   return null;
 }
+function resolveUrl(base, ref) {
+  return new URL(ref, base).toString();
+}
 
 // packages/scanner/src/checks/crawler/www-consistency.ts
 var def9 = {
@@ -1017,9 +1086,76 @@ var wwwConsistencyCheck = defineCheck(def9, async (ctx) => {
   });
 });
 
+// packages/scanner/src/crawler-access.ts
+var EProbeOutcome = {
+  SERVED: "served",
+  REFUSED: "refused",
+  CHALLENGED: "challenged",
+  NO_RESPONSE: "no-response"
+};
+var ERobotsRule = {
+  ALLOWED: "allowed",
+  BLOCKED: "blocked",
+  NO_ROBOTS: "no-robots"
+};
+var PURPOSES = Object.values(ECrawlerPurpose);
+var OUTCOMES = Object.values(EProbeOutcome);
+function isCrawlerProbe(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const outcome = field(value, "outcome");
+  return typeof field(value, "token") === "string" && typeof field(value, "status") === "number" && typeof outcome === "string" && OUTCOMES.includes(outcome);
+}
+function crawlerAccessRows(checks) {
+  const robotsEvidence = checks.find((c) => c.id === "crawler.robots.ai-bots")?.evidence;
+  if (robotsEvidence === undefined)
+    return null;
+  const noRobots = robotsEvidence["robotsPresent"] === false;
+  const rawVerdicts = robotsEvidence["crawlers"];
+  const verdicts = Array.isArray(rawVerdicts) ? rawVerdicts.filter(isRobotsVerdict) : [];
+  if (!noRobots && verdicts.length === 0)
+    return null;
+  const rawProbes = checks.find((c) => c.id === "crawler.ua-blocking")?.evidence?.["probes"];
+  const probes = new Map;
+  if (Array.isArray(rawProbes)) {
+    for (const item of rawProbes) {
+      if (isCrawlerProbe(item))
+        probes.set(item.token, item);
+    }
+  }
+  const base = verdicts.length > 0 ? verdicts : AI_CRAWLERS.map((c) => ({
+    token: c.token,
+    operator: c.operator,
+    purpose: c.purpose,
+    surface: c.surface,
+    blocked: false
+  }));
+  const rows = base.map((v) => {
+    const robots = noRobots ? ERobotsRule.NO_ROBOTS : v.blocked ? ERobotsRule.BLOCKED : ERobotsRule.ALLOWED;
+    const probe = probes.get(v.token) ?? null;
+    return {
+      token: v.token,
+      operator: v.operator,
+      purpose: v.purpose,
+      surface: v.surface,
+      robots,
+      probe,
+      silentBlock: robots !== ERobotsRule.BLOCKED && probe !== null && probe.outcome !== EProbeOutcome.SERVED
+    };
+  });
+  return [...rows.filter((r) => r.probe !== null), ...rows.filter((r) => r.probe === null)];
+}
+function isRobotsVerdict(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const purpose = field(value, "purpose");
+  return typeof field(value, "token") === "string" && typeof field(value, "operator") === "string" && typeof field(value, "surface") === "string" && typeof field(value, "blocked") === "boolean" && typeof purpose === "string" && PURPOSES.includes(purpose);
+}
+function field(value, key) {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
 // packages/scanner/src/checks/crawler/ua-blocking.ts
-var GPTBOT_UA = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot";
-var BLOCKED_STATUSES = new Set([401, 403, 406, 429, 503]);
 var def10 = {
   id: "crawler.ua-blocking",
   category: ECategory.CRAWLER_ACCESS,
@@ -1027,37 +1163,55 @@ var def10 = {
   title: "Server responds equally to AI user-agents",
   scope: ECheckScope.SITE
 };
+var FIX = "Review your WAF or bot-management rules and allowlist verified AI crawlers by their published IP ranges instead of blocking by user-agent. This scan sends each crawler's documented user-agent from isready.ai's servers, so a rule that only blocks unverified AI user-agents can refuse it while the real crawler gets through; confirm in your WAF logs.";
 var uaBlocking = defineCheck(def10, async (ctx) => {
   if (!ctx.raw.ok) {
     return makeResult(def10, EStatus.INFO, "primary fetch failed — UA comparison skipped", {
       evidence: { normalStatus: ctx.raw.status }
     });
   }
-  const asBot = await ctx.fetchWith(ctx.url, { "user-agent": GPTBOT_UA });
-  const evidence = { normalStatus: ctx.raw.status, gptbotUaStatus: asBot.status };
-  if (asBot.ok) {
-    return makeResult(def10, EStatus.PASS, "AI user-agents receive the same response as browsers", {
-      evidence
-    });
+  const robotsRes = await ctx.fetchCached(new URL("/robots.txt", ctx.url).toString());
+  const hasRobots = robotsRes.error === undefined && robotsRes.status >= 200 && robotsRes.status < 400 && robotsRes.body.trim().length > 0;
+  const robots = hasRobots ? parseRobots(robotsRes.body) : null;
+  const probes = await Promise.all(PROBED_CRAWLERS.map(async (crawler) => {
+    const res = await ctx.fetchWith(ctx.url, { "user-agent": crawler.probeUserAgent });
+    return { token: crawler.token, status: res.status, outcome: classify(res) };
+  }));
+  const evidence = { normalStatus: ctx.raw.status, probes: probes.map((p) => ({ ...p })) };
+  const refused = PROBED_CRAWLERS.flatMap((crawler) => {
+    const probe = probes.find((p) => p.token === crawler.token);
+    return probe !== undefined && probe.outcome !== EProbeOutcome.SERVED ? [{ crawler, probe }] : [];
+  });
+  if (refused.length === 0) {
+    return makeResult(def10, EStatus.PASS, `All ${probes.length} AI user-agents get the same response as a browser.`, { evidence });
   }
-  if (BLOCKED_STATUSES.has(asBot.status) || asBot.status === 0) {
-    return makeResult(def10, EStatus.WARN, `requests presenting a GPTBot user-agent get HTTP ${asBot.status || "no response"} while normal requests get ${ctx.raw.status} — a WAF/server rule is discriminating AI crawlers`, {
-      score: 0.25,
-      fix: "Review WAF/bot-management rules: if you want AI visibility, allowlist verified AI crawlers (by published IP ranges) instead of blocking by user-agent. Note: if your rule only blocks UNVERIFIED AI user-agents, real crawlers from provider IPs may still pass.",
-      impact: ELevel.HIGH,
-      effort: ELevel.MEDIUM,
-      evidence,
-      docsUrl: "https://developers.cloudflare.com/ai-crawl-control/"
-    });
-  }
-  return makeResult(def10, EStatus.WARN, `AI user-agent receives HTTP ${asBot.status} (normal: ${ctx.raw.status}) — responses differ`, {
-    score: 0.5,
-    fix: "Serve the same content to AI crawlers as to browsers.",
-    impact: ELevel.MEDIUM,
+  const list = refused.map(({ probe }) => `${probe.token} (${describe(probe)})`).join(", ");
+  const robotsAllowed = refused.filter(({ crawler }) => robots === null || !isFullyBlocked(robots, crawler.token)).map(({ crawler }) => crawler.token);
+  const silentNote = robotsAllowed.length > 0 ? ` robots.txt allows ${robotsAllowed.join(", ")}, so nothing in robots.txt shows this block.` : "";
+  const searchOrUser = refused.some(({ crawler }) => crawler.purpose === ECrawlerPurpose.SEARCH || crawler.purpose === ECrawlerPurpose.USER);
+  return makeResult(def10, EStatus.WARN, `${refused.length} of ${probes.length} AI user-agents are turned away while a browser gets HTTP ${ctx.raw.status}: ${list}.${silentNote}`, {
+    score: Math.max(0.25, 1 - 0.75 * refused.length / probes.length),
+    fix: FIX,
+    impact: searchOrUser ? ELevel.HIGH : ELevel.MEDIUM,
     effort: ELevel.MEDIUM,
-    evidence
+    evidence,
+    docsUrl: "https://developers.cloudflare.com/ai-crawl-control/"
   });
 });
+function classify(res) {
+  if (res.status === 0 || res.error !== undefined)
+    return EProbeOutcome.NO_RESPONSE;
+  if (res.status < 200 || res.status >= 300)
+    return EProbeOutcome.REFUSED;
+  return challengeSignal(res.body) !== null ? EProbeOutcome.CHALLENGED : EProbeOutcome.SERVED;
+}
+function describe(probe) {
+  if (probe.outcome === EProbeOutcome.CHALLENGED)
+    return "challenge page";
+  if (probe.outcome === EProbeOutcome.NO_RESPONSE)
+    return "no response";
+  return String(probe.status);
+}
 
 // packages/scanner/src/checks/crawler/snippet-directives.ts
 var def11 = {
@@ -1096,6 +1250,43 @@ var snippetDirectives = defineCheck(def11, (ctx) => {
   });
 });
 
+// packages/scanner/src/checks/crawler/feed.ts
+var def12 = {
+  id: "crawler.feed",
+  category: ECategory.CRAWLER_ACCESS,
+  weight: 0,
+  title: "RSS or Atom feed (informational)",
+  scope: ECheckScope.SITE
+};
+var DOCS10 = "https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap";
+var FEED_TYPES = new Set([
+  "application/rss+xml",
+  "application/atom+xml",
+  "application/feed+json"
+]);
+var feedCheck = defineCheck(def12, (ctx) => {
+  const feeds = extractLinkTags(ctx.raw.body).filter((link) => link.rel.toLowerCase().split(/\s+/).includes("alternate") && FEED_TYPES.has(link.type.toLowerCase()) && link.href.length > 0).map((link) => ({
+    type: link.type.toLowerCase(),
+    href: resolveHref(ctx.raw.finalUrl, link.href)
+  }));
+  const first = feeds[0];
+  if (first !== undefined) {
+    return makeResult(def12, EStatus.INFO, `feed advertised: ${first.href}`, {
+      evidence: { feeds },
+      score: 1,
+      docsUrl: DOCS10
+    });
+  }
+  return makeResult(def12, EStatus.INFO, "no RSS, Atom or JSON Feed is advertised in the page head. Search engines accept feeds as sitemaps; this is reported and never scored.", { evidence: { feeds }, score: 1, docsUrl: DOCS10 });
+});
+function resolveHref(base, href) {
+  try {
+    return resolveUrl(base, href);
+  } catch {
+    return href;
+  }
+}
+
 // packages/scanner/src/checks/crawler/index.ts
 var crawlerChecks = [
   robotsExistsCheck,
@@ -1108,11 +1299,12 @@ var crawlerChecks = [
   noindexCheck,
   wwwConsistencyCheck,
   uaBlocking,
-  snippetDirectives
+  snippetDirectives,
+  feedCheck
 ];
 
 // packages/scanner/src/checks/rendering/empty-shell.ts
-var def12 = {
+var def13 = {
   id: "rendering.empty-shell",
   category: ECategory.RENDERING,
   weight: 4,
@@ -1120,17 +1312,17 @@ var def12 = {
 };
 var EMPTY_MOUNT_RE = /<div[^>]*id=["'](root|app|__next|___gatsby)["'][^>]*>\s*<\/div>/i;
 var FINGERPRINT_RES = [/data-reactroot/i, /ng-version=/i, /data-v-app/i, /id=["']__nuxt["']/i];
-var emptyShell = defineCheck(def12, (ctx) => {
+var emptyShell = defineCheck(def13, (ctx) => {
   const html = ctx.raw.body;
   const words = wordCount(htmlToText(html));
   if (words >= 100) {
-    return makeResult(def12, EStatus.PASS, "initial HTML carries substantive content", {
+    return makeResult(def13, EStatus.PASS, "initial HTML carries substantive content", {
       evidence: { words }
     });
   }
   const hasFingerprint = EMPTY_MOUNT_RE.test(html) || FINGERPRINT_RES.some((re) => re.test(html));
   if (words < 30 && hasFingerprint) {
-    return makeResult(def12, EStatus.FAIL, "page is an empty SPA shell — no content without JS", {
+    return makeResult(def13, EStatus.FAIL, "page is an empty SPA shell — no content without JS", {
       fix: "render content server-side (SSR/SSG) so crawlers receive real HTML",
       impact: ELevel.HIGH,
       effort: ELevel.HIGH,
@@ -1138,7 +1330,7 @@ var emptyShell = defineCheck(def12, (ctx) => {
     });
   }
   if (words < 30) {
-    return makeResult(def12, EStatus.WARN, "near-empty initial HTML", {
+    return makeResult(def13, EStatus.WARN, "near-empty initial HTML", {
       score: 0.5,
       fix: "ensure primary content is present in the server-rendered HTML",
       impact: ELevel.MEDIUM,
@@ -1146,7 +1338,7 @@ var emptyShell = defineCheck(def12, (ctx) => {
       evidence: { words, hasFingerprint }
     });
   }
-  return makeResult(def12, EStatus.WARN, "thin initial HTML", {
+  return makeResult(def13, EStatus.WARN, "thin initial HTML", {
     score: 0.5,
     fix: "expand the server-rendered content so crawlers have more to index",
     impact: ELevel.MEDIUM,
@@ -1156,13 +1348,13 @@ var emptyShell = defineCheck(def12, (ctx) => {
 });
 
 // packages/scanner/src/checks/rendering/main-content.ts
-var def13 = {
+var def14 = {
   id: "rendering.main-content",
   category: ECategory.RENDERING,
   weight: 2,
   title: "Main content extractability"
 };
-var mainContent = defineCheck(def13, (ctx) => {
+var mainContent = defineCheck(def14, (ctx) => {
   const html = ctx.raw.body;
   const hasMain = countTag(html, "main") > 0 || countTag(html, "article") > 0;
   const hasSingleH1 = countTag(html, "h1") === 1;
@@ -1185,13 +1377,13 @@ var mainContent = defineCheck(def13, (ctx) => {
   const score = signals / 4;
   const evidence = { signals, hasMain, hasSingleH1, hasH2, hasChrome };
   if (signals === 4) {
-    return makeResult(def13, EStatus.PASS, "served HTML is semantically extractable", {
+    return makeResult(def14, EStatus.PASS, "served HTML is semantically extractable", {
       evidence
     });
   }
   const detail = `missing semantic signals: ${missing.join(", ")}`;
   if (signals >= 2) {
-    return makeResult(def13, EStatus.WARN, detail, {
+    return makeResult(def14, EStatus.WARN, detail, {
       score,
       fix: "add the missing semantic landmarks so crawlers can isolate the main content",
       impact: ELevel.MEDIUM,
@@ -1199,7 +1391,7 @@ var mainContent = defineCheck(def13, (ctx) => {
       evidence
     });
   }
-  return makeResult(def13, EStatus.FAIL, detail, {
+  return makeResult(def14, EStatus.FAIL, detail, {
     score,
     fix: "wrap content in <main>/<article> with a single <h1> and section headings",
     impact: ELevel.MEDIUM,
@@ -1209,28 +1401,28 @@ var mainContent = defineCheck(def13, (ctx) => {
 });
 
 // packages/scanner/src/checks/rendering/noscript-fallback.ts
-var def14 = {
+var def15 = {
   id: "rendering.noscript",
   category: ECategory.RENDERING,
   weight: 1,
   title: "Noscript fallback"
 };
-var noscriptFallback = defineCheck(def14, (ctx) => {
+var noscriptFallback = defineCheck(def15, (ctx) => {
   const html = ctx.raw.body;
   const words = wordCount(htmlToText(html));
   if (words >= 50) {
-    return makeResult(def14, EStatus.PASS, "content is present in raw HTML — fallback not needed", {
+    return makeResult(def15, EStatus.PASS, "content is present in raw HTML — fallback not needed", {
       evidence: { words }
     });
   }
   if (countTag(html, "script") === 0) {
-    return makeResult(def14, EStatus.PASS, "thin page but no JavaScript — nothing hidden behind JS", {
+    return makeResult(def15, EStatus.PASS, "thin page but no JavaScript — nothing hidden behind JS", {
       evidence: { words, scripts: 0 }
     });
   }
   const noscriptWords = tagTextContents(html, "noscript").reduce((sum, text) => sum + wordCount(text), 0);
   if (noscriptWords > 20) {
-    return makeResult(def14, EStatus.WARN, "noscript fallback exists but AI crawlers index it poorly", {
+    return makeResult(def15, EStatus.WARN, "noscript fallback exists but AI crawlers index it poorly", {
       score: 0.5,
       fix: "serve real content in the initial HTML rather than relying on <noscript>",
       impact: ELevel.LOW,
@@ -1238,7 +1430,7 @@ var noscriptFallback = defineCheck(def14, (ctx) => {
       evidence: { words, noscriptWords }
     });
   }
-  return makeResult(def14, EStatus.FAIL, "no fallback at all — crawlers see an empty page", {
+  return makeResult(def15, EStatus.FAIL, "no fallback at all — crawlers see an empty page", {
     score: 0,
     fix: "render content server-side so non-JS crawlers receive real HTML",
     impact: ELevel.MEDIUM,
@@ -1248,14 +1440,14 @@ var noscriptFallback = defineCheck(def14, (ctx) => {
 });
 
 // packages/scanner/src/checks/rendering/markdown-negotiation.ts
-var def15 = {
+var def16 = {
   id: "rendering.markdown-negotiation",
   category: ECategory.RENDERING,
   weight: 1,
   title: "Markdown content negotiation",
   scope: ECheckScope.SITE
 };
-var markdownNegotiation = defineCheck(def15, async (ctx) => {
+var markdownNegotiation = defineCheck(def16, async (ctx) => {
   const response = await ctx.fetchWith(ctx.url, {
     accept: "text/markdown, text/html;q=0.8, */*;q=0.5"
   });
@@ -1263,7 +1455,7 @@ var markdownNegotiation = defineCheck(def15, async (ctx) => {
   const vary = response.headers["vary"] ?? "";
   const looksMarkdown = contentType.includes("text/markdown") || contentType.includes("text/plain") && !response.body.trimStart().startsWith("<");
   if (response.ok && looksMarkdown) {
-    return makeResult(def15, EStatus.PASS, "serves Markdown via Accept negotiation (~80% fewer tokens for agents)", {
+    return makeResult(def16, EStatus.PASS, "serves Markdown via Accept negotiation (~80% fewer tokens for agents)", {
       evidence: {
         contentType,
         varyAccept: vary.toLowerCase().includes("accept"),
@@ -1272,24 +1464,24 @@ var markdownNegotiation = defineCheck(def15, async (ctx) => {
       docsUrl: "https://blog.cloudflare.com/markdown-for-agents/"
     });
   }
-  return makeResult(def15, EStatus.INFO, "no Markdown negotiation — emerging standard (Cloudflare, Vercel, Mintlify serve it); no score impact", {
+  return makeResult(def16, EStatus.INFO, "no Markdown negotiation — emerging standard (Cloudflare, Vercel, Mintlify serve it); no score impact", {
     evidence: { contentType },
     docsUrl: "https://blog.cloudflare.com/markdown-for-agents/"
   });
 });
 
 // packages/scanner/src/checks/rendering/image-alt.ts
-var def16 = {
+var def17 = {
   id: "rendering.image-alt",
   category: ECategory.RENDERING,
   weight: 1,
   title: "Images carry alt text"
 };
-var imageAlt = defineCheck(def16, (ctx) => {
+var imageAlt = defineCheck(def17, (ctx) => {
   const html = ctx.raw.body;
   const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
   if (imgs.length === 0) {
-    return makeResult(def16, EStatus.INFO, "no <img> elements found — nothing to check", {
+    return makeResult(def17, EStatus.INFO, "no <img> elements found — nothing to check", {
       evidence: { images: 0 }
     });
   }
@@ -1297,11 +1489,11 @@ var imageAlt = defineCheck(def16, (ctx) => {
   const coverage = withAlt / imgs.length;
   const evidence = { images: imgs.length, withAlt, coverage: Math.round(coverage * 100) / 100 };
   if (coverage >= 0.8) {
-    return makeResult(def16, EStatus.PASS, `${withAlt}/${imgs.length} images have alt text`, {
+    return makeResult(def17, EStatus.PASS, `${withAlt}/${imgs.length} images have alt text`, {
       evidence
     });
   }
-  return makeResult(def16, coverage >= 0.5 ? EStatus.WARN : EStatus.FAIL, `only ${withAlt}/${imgs.length} images have alt text — invisible to multimodal extraction`, {
+  return makeResult(def17, coverage >= 0.5 ? EStatus.WARN : EStatus.FAIL, `only ${withAlt}/${imgs.length} images have alt text — invisible to multimodal extraction`, {
     score: coverage,
     fix: 'Add descriptive alt attributes to every meaningful image (empty alt="" for decorative ones).',
     impact: ELevel.MEDIUM,
@@ -1320,7 +1512,7 @@ var renderingChecks = [
 ];
 
 // packages/scanner/src/checks/structured-data/json-ld.ts
-var def17 = {
+var def18 = {
   id: "structured.json-ld",
   category: ECategory.STRUCTURED_DATA,
   weight: 5,
@@ -1337,10 +1529,10 @@ var CONTENT_TYPES = new Set([
   "HowTo",
   "BreadcrumbList"
 ]);
-var jsonLdCheck = defineCheck(def17, (ctx) => {
+var jsonLdCheck = defineCheck(def18, (ctx) => {
   const blocks = extractJsonLd(ctx.raw.body);
   if (blocks.length === 0) {
-    return makeResult(def17, EStatus.FAIL, "no JSON-LD found in the served HTML", {
+    return makeResult(def18, EStatus.FAIL, "no JSON-LD found in the served HTML", {
       fix: "add schema.org JSON-LD to the HTML the server returns. Schema injected client-side by JS is invisible to non-JS AI crawlers.",
       impact: ELevel.HIGH,
       effort: ELevel.MEDIUM,
@@ -1353,13 +1545,13 @@ var jsonLdCheck = defineCheck(def17, (ctx) => {
   const score = 0.5 + (hasIdentity ? 0.25 : 0) + (hasContent ? 0.25 : 0);
   const evidence = { blocks: blocks.length, types, hasIdentity, hasContent };
   if (score >= 0.75) {
-    return makeResult(def17, EStatus.PASS, "JSON-LD describes identity and/or content", {
+    return makeResult(def18, EStatus.PASS, "JSON-LD describes identity and/or content", {
       score,
       evidence
     });
   }
   const missing = !hasIdentity && !hasContent ? "no identity (Organization/WebSite/Person) or content (Article/Product/FAQ…) types" : !hasIdentity ? "no identity type (Organization/WebSite/Person)" : "no content type (Article/Product/FAQPage/HowTo…)";
-  return makeResult(def17, EStatus.WARN, `JSON-LD present but ${missing}`, {
+  return makeResult(def18, EStatus.WARN, `JSON-LD present but ${missing}`, {
     score,
     fix: "add identity (Organization/WebSite/Person) and content (Article/Product/FAQPage…) schema so AI crawlers can model the page.",
     impact: ELevel.MEDIUM,
@@ -1369,7 +1561,7 @@ var jsonLdCheck = defineCheck(def17, (ctx) => {
 });
 
 // packages/scanner/src/checks/structured-data/meta-basics.ts
-var def18 = {
+var def19 = {
   id: "structured.meta-basics",
   category: ECategory.STRUCTURED_DATA,
   weight: 4,
@@ -1379,7 +1571,7 @@ var TITLE_MIN = 10;
 var TITLE_MAX = 70;
 var DESC_MIN = 50;
 var DESC_MAX = 160;
-var metaBasicsCheck = defineCheck(def18, (ctx) => {
+var metaBasicsCheck = defineCheck(def19, (ctx) => {
   const html = ctx.raw.body;
   const tags = extractMetaTags(html);
   const title = extractTitle(html);
@@ -1409,13 +1601,13 @@ var metaBasicsCheck = defineCheck(def18, (ctx) => {
   const score = Math.max(0, (3 - issues.length) / 3);
   const evidence = { titleLength: titleLen, descriptionLength: descLen, canonical };
   if (issues.length === 0) {
-    return makeResult(def18, EStatus.PASS, "title, description and canonical are all healthy", {
+    return makeResult(def19, EStatus.PASS, "title, description and canonical are all healthy", {
       score,
       evidence
     });
   }
   const status = issues.length >= 2 ? EStatus.FAIL : EStatus.WARN;
-  return makeResult(def18, status, issues.join("; "), {
+  return makeResult(def19, status, issues.join("; "), {
     score,
     fix: 'set a 10–70 char <title>, a 50–160 char meta description, and an absolute same-host <link rel="canonical">.',
     impact: issues.length >= 2 ? ELevel.HIGH : ELevel.MEDIUM,
@@ -1441,14 +1633,14 @@ function checkCanonical(canonical, finalUrl) {
 }
 
 // packages/scanner/src/checks/structured-data/open-graph.ts
-var def19 = {
+var def20 = {
   id: "structured.open-graph",
   category: ECategory.STRUCTURED_DATA,
   weight: 2,
   title: "Open Graph metadata"
 };
 var SIGNALS = ["og:title", "og:description", "og:image", "og:url", "twitter:card"];
-var openGraphCheck = defineCheck(def19, (ctx) => {
+var openGraphCheck = defineCheck(def20, (ctx) => {
   const tags = extractMetaTags(ctx.raw.body);
   const present = SIGNALS.filter((key) => {
     const value = metaContent(tags, key);
@@ -1458,13 +1650,13 @@ var openGraphCheck = defineCheck(def19, (ctx) => {
   const score = present.length / SIGNALS.length;
   const evidence = { present, missing };
   if (present.length >= 4) {
-    return makeResult(def19, EStatus.PASS, "core Open Graph signals are present", {
+    return makeResult(def20, EStatus.PASS, "core Open Graph signals are present", {
       score,
       evidence
     });
   }
   const status = present.length >= 2 ? EStatus.WARN : EStatus.FAIL;
-  return makeResult(def19, status, `missing Open Graph signals: ${missing.join(", ")}`, {
+  return makeResult(def20, status, `missing Open Graph signals: ${missing.join(", ")}`, {
     score,
     fix: "add og:title, og:description, og:image, og:url and twitter:card so share surfaces and AI summaries render correctly.",
     impact: present.length >= 2 ? "low" : "medium",
@@ -1474,14 +1666,14 @@ var openGraphCheck = defineCheck(def19, (ctx) => {
 });
 
 // packages/scanner/src/checks/structured-data/author-eeat.ts
-var def20 = {
+var def21 = {
   id: "structured.author-eeat",
   category: ECategory.STRUCTURED_DATA,
   weight: 2,
   title: "Author & E-E-A-T signals"
 };
 var ARTICLE_TYPES = new Set(["Article", "BlogPosting", "NewsArticle"]);
-var authorEeatCheck = defineCheck(def20, (ctx) => {
+var authorEeatCheck = defineCheck(def21, (ctx) => {
   const blocks = extractJsonLd(ctx.raw.body);
   const nodes = flatten(blocks);
   const metaAuthor = hasMetaAuthor(ctx.raw.body);
@@ -1489,36 +1681,36 @@ var authorEeatCheck = defineCheck(def20, (ctx) => {
   if (articleNodes.length > 0) {
     const hasAuthor = articleNodes.some(hasAuthorName) || metaAuthor;
     const hasDate = articleNodes.some((n) => hasNonEmpty(n, "datePublished"));
-    const evidence2 = { mode: "article", hasAuthor, hasDate, metaAuthor };
+    const evidence = { mode: "article", hasAuthor, hasDate, metaAuthor };
     if (hasAuthor && hasDate) {
-      return makeResult(def20, EStatus.PASS, "article declares author and publish date", {
-        evidence: evidence2
+      return makeResult(def21, EStatus.PASS, "article declares author and publish date", {
+        evidence
       });
     }
     if (hasAuthor || hasDate) {
-      return makeResult(def20, EStatus.WARN, hasAuthor ? "article is missing datePublished" : "article is missing an author", {
+      return makeResult(def21, EStatus.WARN, hasAuthor ? "article is missing datePublished" : "article is missing an author", {
         score: 0.5,
         fix: "add both author (with name) and datePublished to the article JSON-LD for E-E-A-T attribution.",
         impact: ELevel.MEDIUM,
         effort: ELevel.LOW,
-        evidence: evidence2
+        evidence
       });
     }
-    return makeResult(def20, EStatus.FAIL, "article has no author or publish date", {
+    return makeResult(def21, EStatus.FAIL, "article has no author or publish date", {
       fix: "add author (with name) and datePublished to the article JSON-LD so AI crawlers can attribute the content.",
       impact: ELevel.MEDIUM,
       effort: ELevel.LOW,
-      evidence: evidence2
+      evidence
     });
   }
   const orgWithIdentity = nodes.some((n) => nodeHasType(n, new Set(["Organization"])) && (hasNonEmpty(n, "logo") || hasNonEmpty(n, "sameAs")));
   const evidence = { mode: "entity", orgWithIdentity, metaAuthor };
   if (orgWithIdentity) {
-    return makeResult(def20, EStatus.PASS, "Organization declares logo / sameAs identity", {
+    return makeResult(def21, EStatus.PASS, "Organization declares logo / sameAs identity", {
       evidence
     });
   }
-  return makeResult(def20, EStatus.WARN, "no entity-identity signals (E-E-A-T)", {
+  return makeResult(def21, EStatus.WARN, "no entity-identity signals (E-E-A-T)", {
     score: 0.5,
     fix: "add an Organization with logo and sameAs links (or author markup) to establish E-E-A-T.",
     impact: ELevel.LOW,
@@ -1582,23 +1774,94 @@ function hasMetaAuthor(html) {
   return value !== undefined && value.trim().length > 0;
 }
 
+// packages/scanner/src/checks/structured-data/contact-details.ts
+var def22 = {
+  id: "structured.contact-details",
+  category: ECategory.STRUCTURED_DATA,
+  weight: 1,
+  title: "Contact details are machine-readable",
+  scope: ECheckScope.SITE
+};
+var CONTACT_KEYS = ["contactPoint", "email", "telephone", "address"];
+var CONTACT_PATH_RE = /\/contact(?:[-/._]|$)/i;
+var CONTACT_TEXT_RE = /^contact(\s+us)?$/i;
+var FIX2 = "Add a visible email, phone number or postal address (a mailto: or tel: link, or an <address> element) and mirror it in Organization JSON-LD as contactPoint, email or telephone, so assistants can answer how to reach you.";
+var contactDetailsCheck = defineCheck(def22, (ctx) => {
+  const html = ctx.raw.body;
+  const anchors = extractAnchors(html);
+  const jsonLdKeys = collectContactKeys(extractJsonLd(html));
+  const mailto = anchors.some((a) => /^mailto:/i.test(a.href));
+  const tel = anchors.some((a) => /^tel:/i.test(a.href));
+  const addressElement = countTag(html, "address") > 0;
+  const contactLink = anchors.some((a) => CONTACT_PATH_RE.test(pathOf(a.href)) || CONTACT_TEXT_RE.test(a.text));
+  const evidence = { jsonLdKeys, mailto, tel, addressElement, contactLink };
+  const exposed = [
+    ...jsonLdKeys.map((key) => `JSON-LD ${key}`),
+    ...mailto ? ["mailto link"] : [],
+    ...tel ? ["tel link"] : [],
+    ...addressElement ? ["<address> element"] : []
+  ];
+  if (exposed.length > 0) {
+    return makeResult(def22, EStatus.PASS, `contact details are exposed (${exposed.join(", ")})`, {
+      score: 1,
+      evidence
+    });
+  }
+  if (contactLink) {
+    return makeResult(def22, EStatus.WARN, "only a link to a contact page; no email, phone or address is machine-readable on this page", { score: 0.5, fix: FIX2, impact: ELevel.LOW, effort: ELevel.LOW, evidence });
+  }
+  return makeResult(def22, EStatus.WARN, "no contact details or contact page link found", {
+    score: 0,
+    fix: FIX2,
+    impact: ELevel.MEDIUM,
+    effort: ELevel.LOW,
+    evidence
+  });
+});
+function collectContactKeys(blocks) {
+  const found = new Set;
+  const visit = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (node && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        if (CONTACT_KEYS.includes(key)) {
+          found.add(key);
+        }
+        visit(value);
+      }
+    }
+  };
+  blocks.forEach(visit);
+  return [...found];
+}
+function pathOf(href) {
+  try {
+    return new URL(href, "https://placeholder.invalid/").pathname;
+  } catch {
+    return href;
+  }
+}
+
 // packages/scanner/src/checks/structured-data/lang-hreflang.ts
-var def21 = {
+var def23 = {
   id: "structured.lang",
   category: ECategory.STRUCTURED_DATA,
   weight: 1,
   title: "Language declaration"
 };
-var langHreflangCheck = defineCheck(def21, (ctx) => {
+var langHreflangCheck = defineCheck(def23, (ctx) => {
   const lang = extractHtmlLangAttr(ctx.raw.body);
   const hreflang = hasHreflang(ctx.raw.body);
   const evidence = { lang, hreflang };
   if (lang !== null && lang.length > 0) {
-    const detail2 = hreflang ? `content language declared (lang="${lang}"); hreflang alternates present` : `content language declared (lang="${lang}")`;
-    return makeResult(def21, EStatus.PASS, detail2, { evidence });
+    const detail = hreflang ? `content language declared (lang="${lang}"); hreflang alternates present` : `content language declared (lang="${lang}")`;
+    return makeResult(def23, EStatus.PASS, detail, { evidence });
   }
   const detail = hreflang ? "<html lang> attribute is missing; hreflang alternates present" : "<html lang> attribute is missing";
-  return makeResult(def21, EStatus.WARN, detail, {
+  return makeResult(def23, EStatus.WARN, detail, {
     score: 0.25,
     fix: 'add a <html lang="…"> attribute so crawlers and LLMs know the content language.',
     impact: ELevel.LOW,
@@ -1613,90 +1876,91 @@ var structuredDataChecks = [
   metaBasicsCheck,
   openGraphCheck,
   authorEeatCheck,
+  contactDetailsCheck,
   langHreflangCheck
 ];
 
 // packages/scanner/src/checks/trust/https.ts
-var def22 = {
+var def24 = {
   id: "trust.https",
   category: ECategory.TRUST,
   weight: 3,
   title: "Site is served over a valid HTTPS connection",
   scope: ECheckScope.SITE
 };
-var DOCS10 = "https://developers.google.com/search/docs/crawling-indexing/https";
-var httpsCheck = defineCheck(def22, (ctx) => {
+var DOCS11 = "https://developers.google.com/search/docs/crawling-indexing/https";
+var httpsCheck = defineCheck(def24, (ctx) => {
   const { finalUrl, tls } = ctx.raw;
   if (tls?.valid === false) {
-    return makeResult(def22, EStatus.FAIL, "TLS certificate is invalid; crawlers reject the connection.", {
+    return makeResult(def24, EStatus.FAIL, "TLS certificate is invalid; crawlers reject the connection.", {
       evidence: { finalUrl, tlsError: tls.error },
       fix: "Install a valid certificate (correct chain, hostname, and not expired). AI crawlers abort on TLS errors.",
       impact: ELevel.HIGH,
       effort: ELevel.MEDIUM,
-      docsUrl: DOCS10
+      docsUrl: DOCS11
     });
   }
   if (!finalUrl.startsWith("https://")) {
-    return makeResult(def22, EStatus.FAIL, "Final URL is served over plain HTTP, not HTTPS.", {
+    return makeResult(def24, EStatus.FAIL, "Final URL is served over plain HTTP, not HTTPS.", {
       evidence: { finalUrl },
       fix: "Serve the site over HTTPS and redirect HTTP to HTTPS. AI crawlers and search engines down-rank or skip insecure pages.",
       impact: ELevel.HIGH,
       effort: ELevel.MEDIUM,
-      docsUrl: DOCS10
+      docsUrl: DOCS11
     });
   }
-  return makeResult(def22, EStatus.PASS, "Site is served over a valid HTTPS connection.", {
+  return makeResult(def24, EStatus.PASS, "Site is served over a valid HTTPS connection.", {
     evidence: { finalUrl, tlsValid: tls?.valid ?? true },
-    docsUrl: DOCS10
+    docsUrl: DOCS11
   });
 });
 
 // packages/scanner/src/checks/trust/hsts.ts
-var def23 = {
+var def25 = {
   id: "trust.hsts",
   category: ECategory.TRUST,
   weight: 1,
   title: "Strict-Transport-Security header is present",
   scope: ECheckScope.SITE
 };
-var DOCS11 = "https://developer.mozilla.org/docs/Web/HTTP/Headers/Strict-Transport-Security";
+var DOCS12 = "https://developer.mozilla.org/docs/Web/HTTP/Headers/Strict-Transport-Security";
 var MIN_MAX_AGE = 31536000;
-var hstsCheck = defineCheck(def23, (ctx) => {
+var hstsCheck = defineCheck(def25, (ctx) => {
   const value = ctx.raw.headers["strict-transport-security"];
   if (value === undefined) {
-    return makeResult(def23, EStatus.WARN, "No Strict-Transport-Security header.", {
+    return makeResult(def25, EStatus.WARN, "No Strict-Transport-Security header.", {
       evidence: { present: false },
       fix: "Add a Strict-Transport-Security header (e.g. max-age=31536000; includeSubDomains) to enforce HTTPS on every request.",
       impact: ELevel.LOW,
       effort: ELevel.LOW,
-      docsUrl: DOCS11
+      docsUrl: DOCS12
     });
   }
   const maxAgeMatch = /max-age\s*=\s*(\d+)/i.exec(value);
   const maxAge = maxAgeMatch ? Number(maxAgeMatch[1]) : undefined;
   const weak = maxAge !== undefined && maxAge < MIN_MAX_AGE;
   const detail = weak ? `HSTS present but max-age (${maxAge}s) is below the recommended ${MIN_MAX_AGE}s.` : "Strict-Transport-Security header is present.";
-  return makeResult(def23, EStatus.PASS, detail, {
+  return makeResult(def25, EStatus.PASS, detail, {
     evidence: { value, maxAge },
-    docsUrl: DOCS11
+    docsUrl: DOCS12
   });
 });
 
 // packages/scanner/src/checks/trust/mixed-content.ts
-var def24 = {
+var def26 = {
   id: "trust.mixed-content",
   category: ECategory.TRUST,
   weight: 1,
   title: "No insecure (http://) sub-resources on an HTTPS page"
 };
-var DOCS12 = "https://developer.mozilla.org/docs/Web/Security/Mixed_content";
+var DOCS13 = "https://developer.mozilla.org/docs/Web/Security/Mixed_content";
 var MIXED_RE = /<(?:script|img|link|iframe)\b[^>]*?\b(?:src|href)\s*=\s*["'](http:\/\/[^"']+)["']/gi;
-var mixedContentCheck = defineCheck(def24, (ctx) => {
+var mixedContentCheck = defineCheck(def26, (ctx) => {
   const { finalUrl, body } = ctx.raw;
   if (!finalUrl.startsWith("https://")) {
-    return makeResult(def24, EStatus.INFO, "Page is HTTP; mixed-content check is not applicable.", {
+    return makeResult(def26, EStatus.INFO, "Page is HTTP; mixed-content check is not applicable.", {
       evidence: { finalUrl },
-      docsUrl: DOCS12
+      docsUrl: DOCS13
     });
   }
   const hits = [];
@@ -1707,17 +1971,17 @@ var mixedContentCheck = defineCheck(def24, (ctx) => {
     }
   }
   if (hits.length > 0) {
-    return makeResult(def24, EStatus.WARN, `Found ${hits.length} insecure http:// sub-resource(s) on an HTTPS page.`, {
+    return makeResult(def26, EStatus.WARN, `Found ${hits.length} insecure http:// sub-resource(s) on an HTTPS page.`, {
       evidence: { count: hits.length, examples: hits.slice(0, 3) },
       fix: "Load every sub-resource (scripts, images, stylesheets, iframes) over https://. Browsers block mixed content and it signals a neglected site.",
       impact: ELevel.MEDIUM,
       effort: ELevel.LOW,
-      docsUrl: DOCS12
+      docsUrl: DOCS13
     });
   }
-  return makeResult(def24, EStatus.PASS, "No insecure http:// sub-resources detected.", {
+  return makeResult(def26, EStatus.PASS, "No insecure http:// sub-resources detected.", {
     evidence: { count: 0 },
-    docsUrl: DOCS12
+    docsUrl: DOCS13
   });
 });
 
@@ -1725,51 +1989,51 @@ var mixedContentCheck = defineCheck(def24, (ctx) => {
 var trustChecks = [httpsCheck, hstsCheck, mixedContentCheck];
 
 // packages/scanner/src/checks/geo/content-depth.ts
-var def25 = {
+var def27 = {
   id: "geo.content-depth",
   category: ECategory.GEO_CONTENT,
   weight: 3,
   title: "Page has enough content to be cited by AI answer engines"
 };
-var DOCS13 = "https://arxiv.org/abs/2311.09735";
-var contentDepthCheck = defineCheck(def25, (ctx) => {
+var DOCS14 = "https://arxiv.org/abs/2311.09735";
+var contentDepthCheck = defineCheck(def27, (ctx) => {
   const html = ctx.raw.body;
   const words = wordCount(htmlToText(html));
   if (words >= 800) {
-    return makeResult(def25, EStatus.PASS, `Page has ${words} words — substantial enough for AI citation.`, {
+    return makeResult(def27, EStatus.PASS, `Page has ${words} words — substantial enough for AI citation.`, {
       evidence: { wordCount: words },
-      docsUrl: DOCS13
+      docsUrl: DOCS14
     });
   }
   if (words >= 300) {
-    return makeResult(def25, EStatus.WARN, `Page has ${words} words — thin for AI citation; sub-800-word pages are cited far less.`, {
+    return makeResult(def27, EStatus.WARN, `Page has ${words} words — thin for AI citation; sub-800-word pages are cited far less.`, {
       evidence: { wordCount: words },
       fix: "Expand the page past ~800 words of substantive, on-topic content. Generative engines disproportionately cite deeper pages.",
       impact: ELevel.MEDIUM,
       effort: ELevel.MEDIUM,
       score: 0.6,
-      docsUrl: DOCS13
+      docsUrl: DOCS14
     });
   }
-  return makeResult(def25, EStatus.FAIL, `Page has only ${words} words — too thin to be cited by AI answer engines.`, {
+  return makeResult(def27, EStatus.FAIL, `Page has only ${words} words — too thin to be cited by AI answer engines.`, {
     evidence: { wordCount: words },
     fix: "Add real, substantive content (aim for 800+ words). Pages under 300 words are rarely surfaced or cited by generative search.",
     impact: ELevel.HIGH,
     effort: ELevel.MEDIUM,
-    docsUrl: DOCS13
+    docsUrl: DOCS14
   });
 });
 
 // packages/scanner/src/checks/geo/headings-structure.ts
-var def26 = {
+var def28 = {
   id: "geo.headings",
   category: ECategory.GEO_CONTENT,
   weight: 2,
   title: "Page uses a clear heading hierarchy"
 };
-var DOCS14 = "https://arxiv.org/abs/2311.09735";
+var DOCS15 = "https://arxiv.org/abs/2311.09735";
 var WORDS_PER_HEADING = 250;
-var headingsStructureCheck = defineCheck(def26, (ctx) => {
+var headingsStructureCheck = defineCheck(def28, (ctx) => {
   const html = ctx.raw.body;
   const words = wordCount(htmlToText(html));
   const h1 = countTag(html, "h1");
@@ -1783,44 +2047,44 @@ var headingsStructureCheck = defineCheck(def26, (ctx) => {
   const score = signals / 3;
   const evidence = { h1, h2, h3, wordCount: words, hasSingleH1, hasEnoughH2, denseEnough };
   if (signals === 3) {
-    return makeResult(def26, EStatus.PASS, "Page has a clear heading hierarchy.", {
+    return makeResult(def28, EStatus.PASS, "Page has a clear heading hierarchy.", {
       evidence,
-      docsUrl: DOCS14
+      docsUrl: DOCS15
     });
   }
   if (signals === 2) {
-    return makeResult(def26, EStatus.WARN, "Heading hierarchy is partly weak; AI engines chunk content by headings.", {
+    return makeResult(def28, EStatus.WARN, "Heading hierarchy is partly weak; AI engines chunk content by headings.", {
       evidence,
       fix: "Use exactly one <h1>, at least two <h2> sections, and roughly one heading per 250 words to make content easy to chunk and cite.",
       impact: ELevel.MEDIUM,
       effort: ELevel.LOW,
       score,
-      docsUrl: DOCS14
+      docsUrl: DOCS15
     });
   }
-  return makeResult(def26, EStatus.FAIL, "Page lacks a usable heading hierarchy for AI chunking.", {
+  return makeResult(def28, EStatus.FAIL, "Page lacks a usable heading hierarchy for AI chunking.", {
     evidence,
     fix: "Add a single <h1>, multiple <h2> section headings, and enough sub-headings so generative engines can segment and cite the page.",
     impact: ELevel.MEDIUM,
     effort: ELevel.LOW,
     score,
-    docsUrl: DOCS14
+    docsUrl: DOCS15
   });
 });
 
 // packages/scanner/src/checks/geo/statistics-citations.ts
-var def27 = {
+var def29 = {
   id: "geo.statistics",
   category: ECategory.GEO_CONTENT,
   weight: 2,
   title: "Content includes statistics, quotations, and external citations"
 };
-var DOCS15 = "https://arxiv.org/abs/2311.09735";
+var DOCS16 = "https://arxiv.org/abs/2311.09735";
 var STAT_RE = /\b\d+([.,]\d+)?\s*(%|percent|million|billion|k\b)/gi;
 var YEAR_RE = /\b(19|20)\d{2}\b/g;
 var QUOTED_SPAN_RE = /[“"]([^“”"]{41,})[”"]/g;
 var ANCHOR_RE = /<a\b[^>]*?\bhref\s*=\s*["'](https?:\/\/[^"']+)["']/gi;
-var statisticsCitationsCheck = defineCheck(def27, (ctx) => {
+var statisticsCitationsCheck = defineCheck(def29, (ctx) => {
   const html = ctx.raw.body;
   const text = htmlToText(html);
   const pageHost = safeHost(ctx.raw.finalUrl);
@@ -1842,28 +2106,28 @@ var statisticsCitationsCheck = defineCheck(def27, (ctx) => {
   const evidence = { statistics: stats, quotations, externalCitations, families };
   const detail = "Quotations lift visibility ~+41% and statistics ~+32% in generative answers (Aggarwal et al., KDD 2024).";
   if (families >= 2) {
-    return makeResult(def27, EStatus.PASS, `Content has ${families}/3 citation signals. ${detail}`, {
+    return makeResult(def29, EStatus.PASS, `Content has ${families}/3 citation signals. ${detail}`, {
       evidence,
-      docsUrl: DOCS15
+      docsUrl: DOCS16
     });
   }
   if (families === 1) {
-    return makeResult(def27, EStatus.WARN, `Content has only 1/3 citation signals. ${detail}`, {
+    return makeResult(def29, EStatus.WARN, `Content has only 1/3 citation signals. ${detail}`, {
       evidence,
       fix: "Add concrete statistics, direct quotations, and links to authoritative external sources; these are the strongest GEO levers.",
       impact: ELevel.MEDIUM,
       effort: ELevel.MEDIUM,
       score,
-      docsUrl: DOCS15
+      docsUrl: DOCS16
     });
   }
-  return makeResult(def27, EStatus.WARN, `Content has no statistics, quotations, or external citations. ${detail}`, {
+  return makeResult(def29, EStatus.WARN, `Content has no statistics, quotations, or external citations. ${detail}`, {
     evidence,
     fix: "Add concrete statistics, direct quotations, and links to authoritative external sources; these are the strongest GEO levers.",
     impact: ELevel.MEDIUM,
     effort: ELevel.MEDIUM,
     score: 0.25,
-    docsUrl: DOCS15
+    docsUrl: DOCS16
   });
 });
 function safeHost(url) {
@@ -1875,65 +2139,65 @@ function safeHost(url) {
 }
 
 // packages/scanner/src/checks/geo/content-noise.ts
-var def28 = {
+var def30 = {
   id: "geo.content-noise",
   category: ECategory.GEO_CONTENT,
   weight: 2,
   title: "Main content outweighs navigation/chrome"
 };
-var DOCS16 = "https://arxiv.org/abs/2311.09735";
-var contentNoiseCheck = defineCheck(def28, (ctx) => {
+var DOCS17 = "https://arxiv.org/abs/2311.09735";
+var contentNoiseCheck = defineCheck(def30, (ctx) => {
   const html = ctx.raw.body;
   const totalWords = wordCount(htmlToText(html));
   const mains = tagTextContents(html, "main");
   const articles = tagTextContents(html, "article");
   const region = mains[0] ?? articles[0];
   if (region === undefined) {
-    return makeResult(def28, EStatus.INFO, "No <main> or <article> — cannot measure content-to-noise ratio. Add semantic <main>.", {
+    return makeResult(def30, EStatus.INFO, "No <main> or <article> — cannot measure content-to-noise ratio. Add semantic <main>.", {
       evidence: { hasMain: false, hasArticle: false, totalWords },
       fix: "Wrap the primary content in a semantic <main> or <article> so crawlers (and this check) can separate content from chrome.",
       impact: ELevel.LOW,
       effort: ELevel.LOW,
       score: 0.5,
-      docsUrl: DOCS16
+      docsUrl: DOCS17
     });
   }
   const mainWords = wordCount(region);
   const ratio = totalWords > 0 ? mainWords / totalWords : 0;
   const evidence = { mainWords, totalWords, ratio: Number(ratio.toFixed(2)) };
   if (ratio >= 0.5) {
-    return makeResult(def28, EStatus.PASS, "Main content clearly outweighs navigation and chrome.", {
+    return makeResult(def30, EStatus.PASS, "Main content clearly outweighs navigation and chrome.", {
       evidence,
-      docsUrl: DOCS16
+      docsUrl: DOCS17
     });
   }
   if (ratio >= 0.25) {
-    return makeResult(def28, EStatus.WARN, "Roughly half the page is chrome; main content is diluted.", {
+    return makeResult(def30, EStatus.WARN, "Roughly half the page is chrome; main content is diluted.", {
       evidence,
       fix: "Trim boilerplate (nav, sidebars, footers) or expand the <main> content so the primary content dominates the page.",
       impact: ELevel.MEDIUM,
       effort: ELevel.MEDIUM,
-      docsUrl: DOCS16
+      docsUrl: DOCS17
     });
   }
-  return makeResult(def28, EStatus.FAIL, "Content drowned in chrome; main content is a small fraction of the page.", {
+  return makeResult(def30, EStatus.FAIL, "Content drowned in chrome; main content is a small fraction of the page.", {
     evidence,
     fix: "Restructure so the <main>/<article> content dominates. Crawlers may treat a chrome-heavy page as low-value.",
     impact: ELevel.MEDIUM,
     effort: ELevel.MEDIUM,
-    docsUrl: DOCS16
+    docsUrl: DOCS17
   });
 });
 
 // packages/scanner/src/checks/geo/freshness.ts
 var STALE_MONTHS = 18;
-var def29 = {
+var def31 = {
   id: "geo.freshness",
   category: ECategory.GEO_CONTENT,
   weight: 1,
   title: "Machine-readable freshness signals"
 };
-var freshness = defineCheck(def29, (ctx) => {
+var freshness = defineCheck(def31, (ctx) => {
   const dates = [];
   const visit = (node) => {
     if (Array.isArray(node)) {
@@ -1957,7 +2221,7 @@ var freshness = defineCheck(def29, (ctx) => {
   }
   const parsed = dates.map((d) => new Date(d).getTime()).filter((t) => !Number.isNaN(t));
   if (parsed.length === 0) {
-    return makeResult(def29, EStatus.WARN, "no machine-readable dates (JSON-LD datePublished/dateModified or Last-Modified header)", {
+    return makeResult(def31, EStatus.WARN, "no machine-readable dates (JSON-LD datePublished/dateModified or Last-Modified header)", {
       score: 0.5,
       fix: "Add datePublished and dateModified to your JSON-LD (or send a Last-Modified header) so engines can judge freshness.",
       impact: ELevel.LOW,
@@ -1969,11 +2233,11 @@ var freshness = defineCheck(def29, (ctx) => {
   const ageMonths = (Date.now() - newest) / (1000 * 60 * 60 * 24 * 30);
   const evidence = { newest: new Date(newest).toISOString().slice(0, 10), sources: parsed.length };
   if (ageMonths <= STALE_MONTHS) {
-    return makeResult(def29, EStatus.PASS, `freshness signals present (newest: ${evidence.newest})`, {
+    return makeResult(def31, EStatus.PASS, `freshness signals present (newest: ${evidence.newest})`, {
       evidence
     });
   }
-  return makeResult(def29, EStatus.WARN, `newest declared date is ${evidence.newest} — stale content is cited less by generative engines`, {
+  return makeResult(def31, EStatus.WARN, `newest declared date is ${evidence.newest} — stale content is cited less by generative engines`, {
     score: 0.5,
     fix: "Refresh the content and update dateModified — recently-updated pages earn measurably more AI citations.",
     impact: ELevel.LOW,
@@ -1983,20 +2247,20 @@ var freshness = defineCheck(def29, (ctx) => {
 });
 
 // packages/scanner/src/checks/geo/extractability.ts
-var def30 = {
+var def32 = {
   id: "geo.extractability",
   category: ECategory.GEO_CONTENT,
   weight: 2,
   title: "Content is structured for AI extraction"
 };
-var DOCS17 = "https://arxiv.org/abs/2311.09735";
+var DOCS18 = "https://arxiv.org/abs/2311.09735";
 var QUESTION_HEADING_RE = /<h[2-4][^>]*>[^<]*\?[^<]*<\/h[2-4]>/gi;
 var MIN_WORDS = 120;
-var extractabilityCheck = defineCheck(def30, (ctx) => {
+var extractabilityCheck = defineCheck(def32, (ctx) => {
   const html = ctx.raw.body;
   const words = wordCount(htmlToText(html));
   if (words < MIN_WORDS) {
-    return makeResult(def30, EStatus.INFO, "too little text to judge extractable structure — see content depth instead", { evidence: { wordCount: words } });
+    return makeResult(def32, EStatus.INFO, "too little text to judge extractable structure — see content depth instead", { evidence: { wordCount: words } });
   }
   const tables = countTag(html, "table");
   const lists = countTag(html, "ul") + countTag(html, "ol");
@@ -2009,25 +2273,82 @@ var extractabilityCheck = defineCheck(def30, (ctx) => {
   const score = formats / 3;
   const evidence = { tables, lists, definitionLists, questionHeadings, wordCount: words };
   if (formats >= 2) {
-    return makeResult(def30, EStatus.PASS, `Content offers ${formats}/3 extractable formats (tables, lists, Q&A headings) — easy for generative engines to quote.`, { evidence, score, docsUrl: DOCS17 });
+    return makeResult(def32, EStatus.PASS, `Content offers ${formats}/3 extractable formats (tables, lists, Q&A headings) — easy for generative engines to quote.`, { evidence, score, docsUrl: DOCS18 });
   }
   if (formats === 1) {
-    return makeResult(def30, EStatus.WARN, "Content offers only 1/3 extractable formats — AI engines favor tables, lists and Q&A-shaped sections when composing answers.", {
+    return makeResult(def32, EStatus.WARN, "Content offers only 1/3 extractable formats — AI engines favor tables, lists and Q&A-shaped sections when composing answers.", {
       evidence,
       fix: "Structure key facts as data tables or lists and add question-shaped headings with self-contained answers (Q&A / FAQ sections).",
       impact: ELevel.MEDIUM,
       effort: ELevel.LOW,
       score,
-      docsUrl: DOCS17
+      docsUrl: DOCS18
     });
   }
-  return makeResult(def30, EStatus.WARN, "Content is wall-of-text: no tables, lists or Q&A-shaped sections for generative engines to lift.", {
+  return makeResult(def32, EStatus.WARN, "Content is wall-of-text: no tables, lists or Q&A-shaped sections for generative engines to lift.", {
     evidence,
     fix: "Break prose into lists and tables and add Q&A-style headings — extractable passages are what AI answers actually quote.",
     impact: ELevel.MEDIUM,
     effort: ELevel.MEDIUM,
     score: 0.25,
-    docsUrl: DOCS17
+    docsUrl: DOCS18
+  });
+});
+
+// packages/scanner/src/checks/geo/link-text.ts
+var def33 = {
+  id: "geo.link-text",
+  category: ECategory.GEO_CONTENT,
+  weight: 1,
+  title: "Links say where they go",
+  scope: ECheckScope.PAGE
+};
+var MIN_LINKS = 5;
+var MIN_WEAK = 3;
+var MAX_SHARE = 0.1;
+var MAX_EXAMPLES = 5;
+var IGNORED_HREF_RE = /^(?:#|javascript:|mailto:|tel:)/i;
+var TRAILING_PUNCTUATION_RE = /[\s.,;:!?…→»›>]+$/;
+var GENERIC_TEXTS = new Set([
+  "click here",
+  "here",
+  "read more",
+  "learn more",
+  "more",
+  "this",
+  "this link",
+  "link",
+  "continue",
+  "details",
+  "more info",
+  "find out more",
+  "see more"
+]);
+var linkTextCheck = defineCheck(def33, (ctx) => {
+  const considered = extractAnchors(ctx.raw.body).filter((a) => a.href.length > 0 && !IGNORED_HREF_RE.test(a.href));
+  const generic = considered.filter((a) => GENERIC_TEXTS.has(a.text.toLowerCase().replace(TRAILING_PUNCTUATION_RE, "")));
+  const unlabeled = considered.filter((a) => a.text.length === 0 && a.label.length === 0);
+  const weakLinks = [...generic, ...unlabeled];
+  const weak = weakLinks.length;
+  const share = considered.length === 0 ? 0 : weak / considered.length;
+  const evidence = {
+    considered: considered.length,
+    generic: generic.length,
+    unlabeled: unlabeled.length,
+    examples: weakLinks.slice(0, MAX_EXAMPLES).map((a) => ({ href: a.href, text: a.text }))
+  };
+  if (considered.length < MIN_LINKS) {
+    return makeResult(def33, EStatus.PASS, `too few links to judge link text (${considered.length})`, { score: 1, evidence });
+  }
+  if (weak < MIN_WEAK || share < MAX_SHARE) {
+    return makeResult(def33, EStatus.PASS, `${weak} of ${considered.length} links use generic or empty text`, { score: 1, evidence });
+  }
+  return makeResult(def33, EStatus.WARN, `${weak} of ${considered.length} links use generic or empty text (${Math.round(share * 100)}%)`, {
+    score: Math.max(0.25, 1 - share),
+    fix: 'Rewrite generic link text such as "read more" or "click here" so it names the destination, and give icon-only links an aria-label, so crawlers and agents know what each link points to.',
+    impact: ELevel.LOW,
+    effort: ELevel.LOW,
+    evidence
   });
 });
 
@@ -2038,55 +2359,56 @@ var geoChecks = [
   statisticsCitationsCheck,
   contentNoiseCheck,
   freshness,
-  extractabilityCheck
+  extractabilityCheck,
+  linkTextCheck
 ];
 
 // packages/scanner/src/checks/llms-txt.ts
-var def31 = {
+var def34 = {
   id: "llms-txt.present",
   category: ECategory.CRAWLER_ACCESS,
   weight: 0,
   title: "llms.txt presence (informational)",
   scope: ECheckScope.SITE
 };
-var DOCS18 = "https://llmstxt.org";
-var llmsTxtCheck = defineCheck(def31, async (ctx) => {
+var DOCS19 = "https://llmstxt.org";
+var llmsTxtCheck = defineCheck(def34, async (ctx) => {
   const llmsUrl = `${originOf(ctx.raw.finalUrl)}/llms.txt`;
   const res = await ctx.fetchCached(llmsUrl);
   const body = res.body.trim();
   const present = res.error === undefined && res.status === 200 && body.length > 0 && !body.startsWith("<");
   if (present) {
-    return makeResult(def31, EStatus.INFO, "llms.txt present — optional signal consumed by some dev tools (Cursor, IDE agents), ignored by major AI crawlers.", {
+    return makeResult(def34, EStatus.INFO, "llms.txt present — optional signal consumed by some dev tools (Cursor, IDE agents), ignored by major AI crawlers.", {
       evidence: { url: llmsUrl, status: res.status, present: true },
       score: 1,
-      docsUrl: DOCS18
+      docsUrl: DOCS19
     });
   }
-  return makeResult(def31, EStatus.INFO, "no llms.txt — optional; not consumed by major AI providers, low priority.", {
+  return makeResult(def34, EStatus.INFO, "no llms.txt — optional; not consumed by major AI providers, low priority.", {
     evidence: { url: llmsUrl, status: res.status, present: false },
     score: 1,
-    docsUrl: DOCS18
+    docsUrl: DOCS19
   });
 });
 
 // packages/scanner/src/checks/content-signals.ts
-var def32 = {
+var def35 = {
   id: "content-signals.present",
   category: ECategory.CRAWLER_ACCESS,
   weight: 0,
   title: "Content Signals policy",
   scope: ECheckScope.SITE
 };
-var contentSignalsCheck = defineCheck(def32, async (ctx) => {
+var contentSignalsCheck = defineCheck(def35, async (ctx) => {
   const robots = await ctx.fetchCached(`${originOf(ctx.url)}/robots.txt`);
   if (!robots.ok) {
-    return makeResult(def32, EStatus.INFO, "no robots.txt — no Content Signals to read", {
+    return makeResult(def35, EStatus.INFO, "no robots.txt — no Content Signals to read", {
       evidence: { robotsStatus: robots.status }
     });
   }
   const lines = robots.body.split(/\r?\n/).filter((line) => /^\s*content-signal\s*:/i.test(line)).map((line) => line.trim());
   const detail = lines.length > 0 ? `declares Content Signals (${lines.join(" · ")}) — advisory AI-usage policy (no score impact)` : "no Content Signals in robots.txt — emerging advisory standard (~4% adoption); no score impact";
-  return makeResult(def32, EStatus.INFO, detail, {
+  return makeResult(def35, EStatus.INFO, detail, {
     evidence: { signals: lines },
     docsUrl: "https://blog.cloudflare.com/content-signals-policy/"
   });
@@ -2175,6 +2497,31 @@ ${block}`;
 
 ${block}${base.slice(idx)}`;
 }
+function crawlerAccessBlock(report) {
+  const rows = crawlerAccessRows(report.checks);
+  if (rows === null)
+    return [];
+  return [
+    "## AI crawler access",
+    "",
+    "| Crawler | Operator | Purpose | robots.txt | Server response |",
+    "|---|---|---|---|---|",
+    ...rows.map((row) => `| ${row.token} | ${row.operator} | ${row.purpose} | ${robotsCell(row)} | ${serverCell(row)} |`),
+    ""
+  ];
+}
+function robotsCell(row) {
+  if (row.robots === ERobotsRule.NO_ROBOTS)
+    return "no robots.txt";
+  return row.robots;
+}
+function serverCell(row) {
+  const { probe } = row;
+  if (probe === null)
+    return "not tested";
+  const base = probe.outcome === EProbeOutcome.SERVED ? `HTTP ${probe.status}` : probe.outcome === EProbeOutcome.REFUSED ? `refused (HTTP ${probe.status})` : probe.outcome === EProbeOutcome.CHALLENGED ? "challenge page" : "no response";
+  return row.silentBlock ? `${base} ▲ silent block` : base;
+}
 function humanMarkdown(report) {
   const lines = [];
   const failing = report.checks.filter((c) => c.status === "fail");
@@ -2194,6 +2541,7 @@ function humanMarkdown(report) {
     lines.push(`| ${category.label} | ${category.score} | ${Math.round(category.weight * 100)}% |`);
   }
   lines.push("");
+  lines.push(...crawlerAccessBlock(report));
   if (failing.length > 0) {
     lines.push("## ✗ Failed checks");
     lines.push("");
@@ -2264,6 +2612,7 @@ function llmMarkdown(report) {
   lines.push("4. After your changes, verify with `npx isreadyai " + host + "` (or curl the page without JS and inspect the HTML).");
   lines.push("5. Do not fabricate content: where a fix needs copy (descriptions, author names), derive it from the existing site content.");
   lines.push("");
+  lines.push(...crawlerAccessBlock(report));
   const ordered = [...failing, ...warning];
   if (ordered.length === 0) {
     lines.push("## Findings");
@@ -2333,6 +2682,18 @@ var CATEGORY_WEIGHTS = {
   [ECategory.STRUCTURED_DATA]: 0.3,
   [ECategory.TRUST]: 0.1,
   [ECategory.GEO_CONTENT]: 0.15
+};
+var GRADE_THRESHOLDS = {
+  [EGrade.EXCELLENT]: 90,
+  [EGrade.GOOD]: 75,
+  [EGrade.MODERATE]: 50,
+  [EGrade.POOR]: 0
+};
+var NEXT_GRADE = {
+  [EGrade.EXCELLENT]: null,
+  [EGrade.GOOD]: EGrade.EXCELLENT,
+  [EGrade.MODERATE]: EGrade.GOOD,
+  [EGrade.POOR]: EGrade.MODERATE
 };
 
 // packages/scanner/src/smart-agent/structural-cluster.ts
